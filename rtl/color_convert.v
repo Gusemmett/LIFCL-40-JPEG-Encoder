@@ -9,7 +9,7 @@ module color_convert (
     input  wire [7:0] in_b,
 
     // Output: YCbCr pixel
-    output reg        out_valid,
+    output reg        out_valid = 1'b0,
     input  wire       out_ready,
     output reg  [7:0] out_y,
     output reg  [7:0] out_cb,

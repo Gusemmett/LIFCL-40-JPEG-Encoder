@@ -34,12 +34,13 @@ module row_buffer #(
 
     assign in_ready = (state == S_FILL);
     wire wr_en = in_valid && in_ready;
+    wire pixel_wr_en = wr_en && (wr_comp == 2'd2);
 
     // --- 24-bit pixel RAM ---
-    reg [23:0] pixel_ram [0:TOTAL_PIXELS-1];
+    reg [23:0] pixel_ram [0:TOTAL_PIXELS-1] /* synthesis syn_ramstyle="no_rw_check" */;
 
     always @(posedge clk)
-        if (wr_en && wr_comp == 2'd2)
+        if (pixel_wr_en)
             pixel_ram[wr_pixel] <= {wr_r, wr_g, in_byte};
 
     reg [13:0] rd_addr;

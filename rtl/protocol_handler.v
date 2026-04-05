@@ -100,34 +100,34 @@ module protocol_handler (
                 end
 
                 S_READ: begin
-                    // Each rx_valid = master clocked one byte out and in.
-                    // The tx_byte we loaded last time is being received by master now.
-                    // Load the NEXT byte to send.
                     remaining <= remaining - 1'd1;
 
-                    case (rd_comp)
-                        2'd0: begin
-                            // Load R from next pixel
-                            if (buf_out_valid) begin
-                                tx_byte       <= buf_out_r;
-                                tx_load       <= 1'b1;
-                                rd_g_hold     <= buf_out_g;
-                                rd_b_hold     <= buf_out_b;
-                                buf_out_ready <= 1'b1;
-                                rd_comp       <= 2'd1;
+                    // On the last byte, don't load the next pixel —
+                    // just let the master receive the previously loaded byte
+                    if (remaining != 16'd1) begin
+                        case (rd_comp)
+                            2'd0: begin
+                                if (buf_out_valid) begin
+                                    tx_byte       <= buf_out_r;
+                                    tx_load       <= 1'b1;
+                                    rd_g_hold     <= buf_out_g;
+                                    rd_b_hold     <= buf_out_b;
+                                    buf_out_ready <= 1'b1;
+                                    rd_comp       <= 2'd1;
+                                end
                             end
-                        end
-                        2'd1: begin
-                            tx_byte <= rd_g_hold;
-                            tx_load <= 1'b1;
-                            rd_comp <= 2'd2;
-                        end
-                        2'd2: begin
-                            tx_byte <= rd_b_hold;
-                            tx_load <= 1'b1;
-                            rd_comp <= 2'd0;
-                        end
-                    endcase
+                            2'd1: begin
+                                tx_byte <= rd_g_hold;
+                                tx_load <= 1'b1;
+                                rd_comp <= 2'd2;
+                            end
+                            2'd2: begin
+                                tx_byte <= rd_b_hold;
+                                tx_load <= 1'b1;
+                                rd_comp <= 2'd0;
+                            end
+                        endcase
+                    end
 
                     if (remaining == 16'd1)
                         state <= S_IDLE;

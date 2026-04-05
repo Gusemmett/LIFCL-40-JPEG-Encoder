@@ -80,7 +80,7 @@ module top (
 
     // Row buffer — 1080p
     row_buffer #(
-        .IMG_WIDTH(1920),  // TODO: fix EBR inference for large RAM
+        .IMG_WIDTH(1920),
         .NUM_ROWS(8)
     ) rowbuf_inst (
         .clk(sys_clk),
