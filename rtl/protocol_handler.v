@@ -3,102 +3,135 @@ module protocol_handler (
     input  wire [7:0] rx_byte,
     input  wire       rx_valid,
     output reg  [7:0] tx_byte,
-    output reg        tx_load,     // pulse to load tx_byte into SPI shift-out
+    output reg        tx_load,
 
-    // LED debug output
+    // Row buffer write interface
+    output reg        buf_in_valid,
+    output reg  [7:0] buf_in_byte,
+    input  wire       buf_in_ready,
+
+    // Row buffer read interface
+    input  wire       buf_out_valid,
+    input  wire [7:0] buf_out_r,
+    input  wire [7:0] buf_out_g,
+    input  wire [7:0] buf_out_b,
+    output reg        buf_out_ready,
+
+    // LED debug
     output reg  [7:0] led_byte
 );
 
-    // Commands
     localparam CMD_WRITE  = 8'h01;
     localparam CMD_READ   = 8'h02;
     localparam CMD_STATUS = 8'h03;
 
-    // States
-    localparam S_IDLE   = 3'd0;
-    localparam S_LENGTH = 3'd1;
-    localparam S_WRITE  = 3'd2;
-    localparam S_READ   = 3'd3;
-    localparam S_STATUS = 3'd4;
+    localparam S_IDLE     = 3'd0;
+    localparam S_LEN_HI   = 3'd1;
+    localparam S_LEN_LO   = 3'd2;
+    localparam S_WRITE    = 3'd3;
+    localparam S_READ_PRE = 3'd4;  // turnaround: preload first byte
+    localparam S_READ     = 3'd5;  // shifting out data
 
-    reg [2:0] state = S_IDLE;
-    reg [7:0] cmd_reg = 8'd0;
-    reg [7:0] remaining = 8'd0;
+    reg [2:0]  state = S_IDLE;
+    reg [7:0]  cmd_reg = 8'd0;
+    reg [15:0] remaining = 16'd0;
 
-    // Small buffer: 256 bytes
-    reg [7:0] buffer [0:255];
-    reg [7:0] wr_ptr = 8'd0;
-    reg [7:0] rd_ptr = 8'd0;
-    reg [7:0] byte_count = 8'd0;  // how many bytes stored
+    // Pixel serialization
+    reg [1:0]  rd_comp   = 2'd0;   // 0=R next, 1=G next, 2=B next
+    reg [7:0]  rd_g_hold = 8'd0;
+    reg [7:0]  rd_b_hold = 8'd0;
 
     always @(posedge clk) begin
-        tx_load <= 1'b0;
+        buf_in_valid  <= 1'b0;
+        tx_load       <= 1'b0;
+        buf_out_ready <= 1'b0;
 
         if (rx_valid) begin
             case (state)
                 S_IDLE: begin
                     cmd_reg <= rx_byte;
                     if (rx_byte == CMD_STATUS) begin
-                        // Status: respond with byte_count on next SPI byte
-                        tx_byte <= byte_count;
+                        tx_byte <= buf_in_ready ? 8'h01 : 8'h02;
                         tx_load <= 1'b1;
-                        state   <= S_IDLE;
                     end else if (rx_byte == CMD_WRITE || rx_byte == CMD_READ) begin
-                        state <= S_LENGTH;
+                        state <= S_LEN_HI;
                     end
-                    // Unknown commands: stay in IDLE
                 end
 
-                S_LENGTH: begin
-                    remaining <= rx_byte;
+                S_LEN_HI: begin
+                    remaining[15:8] <= rx_byte;
+                    state <= S_LEN_LO;
+                end
+
+                S_LEN_LO: begin
+                    remaining[7:0] <= rx_byte;
                     if (cmd_reg == CMD_WRITE) begin
                         state <= S_WRITE;
                     end else begin
-                        // READ: preload first byte for response
-                        if (byte_count > 0) begin
-                            tx_byte <= buffer[rd_ptr];
-                            tx_load <= 1'b1;
-                        end else begin
-                            tx_byte <= 8'h00;
-                            tx_load <= 1'b1;
-                        end
-                        state <= S_READ;
+                        rd_comp <= 2'd0;
+                        state   <= S_READ_PRE;
                     end
                 end
 
                 S_WRITE: begin
-                    buffer[wr_ptr] <= rx_byte;
-                    wr_ptr         <= wr_ptr + 1'd1;
-                    byte_count     <= byte_count + 1'd1;
-                    led_byte       <= rx_byte;
-                    remaining      <= remaining - 1'd1;
-                    if (remaining == 8'd1)
+                    buf_in_valid <= 1'b1;
+                    buf_in_byte  <= rx_byte;
+                    led_byte     <= rx_byte;
+                    remaining    <= remaining - 1'd1;
+                    if (remaining == 16'd1)
                         state <= S_IDLE;
                 end
 
-                S_READ: begin
-                    // Current byte is being shifted out.
-                    // Advance read pointer and preload next byte.
-                    if (byte_count > 0) begin
-                        rd_ptr     <= rd_ptr + 1'd1;
-                        byte_count <= byte_count - 1'd1;
-                    end
-                    remaining <= remaining - 1'd1;
-
-                    if (remaining == 8'd1) begin
-                        state <= S_IDLE;
+                S_READ_PRE: begin
+                    // Turnaround byte: master gets junk, we preload first R
+                    if (buf_out_valid) begin
+                        tx_byte       <= buf_out_r;
+                        tx_load       <= 1'b1;
+                        rd_g_hold     <= buf_out_g;
+                        rd_b_hold     <= buf_out_b;
+                        buf_out_ready <= 1'b1;
+                        rd_comp       <= 2'd1;
+                        state         <= S_READ;
                     end else begin
-                        // Preload next byte
-                        if (byte_count > 1) begin
-                            tx_byte <= buffer[rd_ptr + 1'd1];
-                        end else begin
-                            tx_byte <= 8'h00;
-                        end
+                        // Buffer not ready, send 0 and stay in PRE
+                        tx_byte <= 8'h00;
                         tx_load <= 1'b1;
                     end
                 end
 
-                default: state <= S_IDLE;
+                S_READ: begin
+                    // Each rx_valid = master clocked one byte out and in.
+                    // The tx_byte we loaded last time is being received by master now.
+                    // Load the NEXT byte to send.
+                    remaining <= remaining - 1'd1;
+
+                    case (rd_comp)
+                        2'd0: begin
+                            // Load R from next pixel
+                            if (buf_out_valid) begin
+                                tx_byte       <= buf_out_r;
+                                tx_load       <= 1'b1;
+                                rd_g_hold     <= buf_out_g;
+                                rd_b_hold     <= buf_out_b;
+                                buf_out_ready <= 1'b1;
+                                rd_comp       <= 2'd1;
+                            end
+                        end
+                        2'd1: begin
+                            tx_byte <= rd_g_hold;
+                            tx_load <= 1'b1;
+                            rd_comp <= 2'd2;
+                        end
+                        2'd2: begin
+                            tx_byte <= rd_b_hold;
+                            tx_load <= 1'b1;
+                            rd_comp <= 2'd0;
+                        end
+                    endcase
+
+                    if (remaining == 16'd1)
+                        state <= S_IDLE;
+                end
             endcase
         end
     end

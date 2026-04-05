@@ -13,7 +13,6 @@ module top (
     output wire led7
 );
 
-    // Internal oscillator
     wire sys_clk;
     OSCA #(
         .HF_CLK_DIV("24"),
@@ -46,19 +45,50 @@ module top (
         .tx_load(tx_load)
     );
 
-    // Protocol handler
+    // Row buffer wires
+    wire       buf_in_valid;
+    wire [7:0] buf_in_byte;
+    wire       buf_in_ready;
+    wire       buf_out_valid;
+    wire [7:0] buf_out_r, buf_out_g, buf_out_b;
+    wire       buf_out_ready;
     wire [7:0] led_byte;
 
+    // Protocol handler
     protocol_handler proto_inst (
         .clk(sys_clk),
         .rx_byte(rx_byte),
         .rx_valid(rx_valid),
         .tx_byte(tx_byte),
         .tx_load(tx_load),
+        .buf_in_valid(buf_in_valid),
+        .buf_in_byte(buf_in_byte),
+        .buf_in_ready(buf_in_ready),
+        .buf_out_valid(buf_out_valid),
+        .buf_out_r(buf_out_r),
+        .buf_out_g(buf_out_g),
+        .buf_out_b(buf_out_b),
+        .buf_out_ready(buf_out_ready),
         .led_byte(led_byte)
     );
 
-    // LEDs active low
+    // Row buffer — 16x8 for initial testing
+    row_buffer #(
+        .IMG_WIDTH(16),
+        .NUM_ROWS(8)
+    ) rowbuf_inst (
+        .clk(sys_clk),
+        .rst(1'b0),
+        .in_valid(buf_in_valid),
+        .in_byte(buf_in_byte),
+        .in_ready(buf_in_ready),
+        .out_valid(buf_out_valid),
+        .out_r(buf_out_r),
+        .out_g(buf_out_g),
+        .out_b(buf_out_b),
+        .out_ready(buf_out_ready)
+    );
+
     assign led0 = ~led_byte[0];
     assign led1 = ~led_byte[1];
     assign led2 = ~led_byte[2];

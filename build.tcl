@@ -1,6 +1,7 @@
 prj_create -name "spi_test" -dir "/home/ubuntu/fpga_project" -dev "LIFCL-40-9BG400C" -impl "impl_1" -synthesis "synplify"
 prj_add_source /home/ubuntu/fpga_project/rtl/spi_slave.v
 prj_add_source /home/ubuntu/fpga_project/rtl/protocol_handler.v
+prj_add_source /home/ubuntu/fpga_project/rtl/row_buffer.v
 prj_add_source /home/ubuntu/fpga_project/rtl/top.v
 prj_add_source /home/ubuntu/fpga_project/constraints/spi_test.pdc
 prj_run Synthesis -impl impl_1
