@@ -45,13 +45,18 @@ module top (
         .tx_load(tx_load)
     );
 
-    // Row buffer wires
-    wire       buf_in_valid;
+    // Protocol handler ↔ Row buffer wires
+    wire       buf_in_valid, buf_in_ready;
     wire [7:0] buf_in_byte;
-    wire       buf_in_ready;
-    wire       buf_out_valid;
-    wire [7:0] buf_out_r, buf_out_g, buf_out_b;
-    wire       buf_out_ready;
+
+    // Row buffer → Color converter wires
+    wire       rb_out_valid, rb_out_ready;
+    wire [7:0] rb_out_r, rb_out_g, rb_out_b;
+
+    // Color converter → Protocol handler wires
+    wire       cc_out_valid, cc_out_ready;
+    wire [7:0] cc_out_y, cc_out_cb, cc_out_cr;
+
     wire [7:0] led_byte;
 
     // Protocol handler
@@ -64,17 +69,18 @@ module top (
         .buf_in_valid(buf_in_valid),
         .buf_in_byte(buf_in_byte),
         .buf_in_ready(buf_in_ready),
-        .buf_out_valid(buf_out_valid),
-        .buf_out_r(buf_out_r),
-        .buf_out_g(buf_out_g),
-        .buf_out_b(buf_out_b),
-        .buf_out_ready(buf_out_ready),
+        // Read side connects to color converter output
+        .buf_out_valid(cc_out_valid),
+        .buf_out_r(cc_out_y),
+        .buf_out_g(cc_out_cb),
+        .buf_out_b(cc_out_cr),
+        .buf_out_ready(cc_out_ready),
         .led_byte(led_byte)
     );
 
-    // Row buffer — 16x8 for initial testing
+    // Row buffer — 1080p
     row_buffer #(
-        .IMG_WIDTH(16),
+        .IMG_WIDTH(1920),  // TODO: fix EBR inference for large RAM
         .NUM_ROWS(8)
     ) rowbuf_inst (
         .clk(sys_clk),
@@ -82,11 +88,26 @@ module top (
         .in_valid(buf_in_valid),
         .in_byte(buf_in_byte),
         .in_ready(buf_in_ready),
-        .out_valid(buf_out_valid),
-        .out_r(buf_out_r),
-        .out_g(buf_out_g),
-        .out_b(buf_out_b),
-        .out_ready(buf_out_ready)
+        .out_valid(rb_out_valid),
+        .out_r(rb_out_r),
+        .out_g(rb_out_g),
+        .out_b(rb_out_b),
+        .out_ready(rb_out_ready)
+    );
+
+    // Color converter
+    color_convert cc_inst (
+        .clk(sys_clk),
+        .in_valid(rb_out_valid),
+        .in_ready(rb_out_ready),
+        .in_r(rb_out_r),
+        .in_g(rb_out_g),
+        .in_b(rb_out_b),
+        .out_valid(cc_out_valid),
+        .out_ready(cc_out_ready),
+        .out_y(cc_out_y),
+        .out_cb(cc_out_cb),
+        .out_cr(cc_out_cr)
     );
 
     assign led0 = ~led_byte[0];
