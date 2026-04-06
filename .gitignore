@@ -1,6 +1,4 @@
 *.vcd
 *.bit
-sim/spi_slave_tb
-sim/protocol_tb
-sim/row_buffer_tb
-sim/block_reorder_tb
+sim/*_tb
+!sim/*_tb.v

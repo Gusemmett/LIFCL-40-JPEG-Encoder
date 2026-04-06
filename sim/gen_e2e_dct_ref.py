@@ -274,4 +274,35 @@ for name, data in [("y", zz_y), ("cb", zz_cb), ("cr", zz_cr)]:
             f.write(f"{to_hex12(val)}\n")
 
 print(f"\nWrote {len(zz_y)} zigzag coefficients per channel to e2e_zigzag_ref_{{y,cb,cr}}.hex")
+
+# ---------------------------------------------------------------
+# DC delta encoding
+# ---------------------------------------------------------------
+def apply_dc_delta(coeffs):
+    """Replace DC (position 0 of each 64-coeff block) with delta from previous."""
+    out = list(coeffs)
+    prev_dc = 0
+    for blk in range(len(coeffs) // 64):
+        i = blk * 64
+        raw_dc = out[i]
+        out[i] = raw_dc - prev_dc
+        prev_dc = raw_dc
+    return out
+
+dc_y  = apply_dc_delta(zz_y)
+dc_cb = apply_dc_delta(zz_cb)
+dc_cr = apply_dc_delta(zz_cr)
+
+for blk in range(NUM_BLOCKS):
+    s = blk * 64
+    print(f"\nBlock {blk} DC-delta Y (first 8): {dc_y[s:s+8]}")
+    print(f"Block {blk} DC-delta Cb (first 8): {dc_cb[s:s+8]}")
+    print(f"Block {blk} DC-delta Cr (first 8): {dc_cr[s:s+8]}")
+
+for name, data in [("y", dc_y), ("cb", dc_cb), ("cr", dc_cr)]:
+    with open(base / f"e2e_dc_delta_ref_{name}.hex", "w") as f:
+        for val in data:
+            f.write(f"{to_hex12(val)}\n")
+
+print(f"\nWrote {len(dc_y)} DC-delta coefficients per channel to e2e_dc_delta_ref_{{y,cb,cr}}.hex")
 print("Done.")
