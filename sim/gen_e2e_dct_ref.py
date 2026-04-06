@@ -234,4 +234,44 @@ for name, data in [("y", quant_y), ("cb", quant_cb), ("cr", quant_cr)]:
             f.write(f"{to_hex12(val)}\n")
 
 print(f"\nWrote {len(quant_y)} quantized coefficients per channel to e2e_quant_ref_{{y,cb,cr}}.hex")
+
+# ---------------------------------------------------------------
+# Zigzag reorder
+# ---------------------------------------------------------------
+zigzag_order = [
+     0,  1,  8, 16,  9,  2,  3, 10,
+    17, 24, 32, 25, 18, 11,  4,  5,
+    12, 19, 26, 33, 40, 48, 41, 34,
+    27, 20, 13,  6,  7, 14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36,
+    29, 22, 15, 23, 30, 37, 44, 51,
+    58, 59, 52, 45, 38, 31, 39, 46,
+    53, 60, 61, 54, 47, 55, 62, 63,
+]
+
+def apply_zigzag(block_64):
+    return [block_64[zigzag_order[i]] for i in range(64)]
+
+zz_y  = []
+zz_cb = []
+zz_cr = []
+
+for blk in range(NUM_BLOCKS):
+    s = blk * 64
+    zz_y.extend(apply_zigzag(quant_y[s:s+64]))
+    zz_cb.extend(apply_zigzag(quant_cb[s:s+64]))
+    zz_cr.extend(apply_zigzag(quant_cr[s:s+64]))
+
+for blk in range(NUM_BLOCKS):
+    s = blk * 64
+    print(f"\nBlock {blk} Zigzag Y (first 16): {zz_y[s:s+16]}")
+    print(f"Block {blk} Zigzag Cb (first 16): {zz_cb[s:s+16]}")
+    print(f"Block {blk} Zigzag Cr (first 16): {zz_cr[s:s+16]}")
+
+for name, data in [("y", zz_y), ("cb", zz_cb), ("cr", zz_cr)]:
+    with open(base / f"e2e_zigzag_ref_{name}.hex", "w") as f:
+        for val in data:
+            f.write(f"{to_hex12(val)}\n")
+
+print(f"\nWrote {len(zz_y)} zigzag coefficients per channel to e2e_zigzag_ref_{{y,cb,cr}}.hex")
 print("Done.")
