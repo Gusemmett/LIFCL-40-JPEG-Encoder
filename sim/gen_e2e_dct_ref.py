@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Generate reference data for the E2E DCT testbench.
+"""Generate reference data for the E2E pipeline testbench.
 
 Reads the top-left 16x8 pixels from the test image (2 blocks of 8x8),
 runs them through the hardware-accurate pipeline:
-  RGB → YCbCr (BT.601 fixed-point) → DCT (ROM+MAC, >>>10)
+  RGB → YCbCr (BT.601 fixed-point) → DCT (ROM+MAC, >>>10) → Quantize
 
 Outputs:
-  e2e_dct_input.hex   — RGB bytes, one per line (R,G,B,R,G,B,...), 384 bytes
-  e2e_dct_ref.hex     — DCT coefficients (Y,Cb,Cr interleaved), 16-bit signed, 384 values
+  e2e_dct_input.hex        — RGB bytes, one per line, 384 bytes
+  e2e_dct_ref_{y,cb,cr}.hex — DCT coefficients, 16-bit signed hex
+  e2e_quant_ref_{y,cb,cr}.hex — Quantized coefficients, 12-bit signed hex
 """
 
 import math
@@ -177,4 +178,60 @@ for name, data in [("y", dct_y), ("cb", dct_cb), ("cr", dct_cr)]:
             f.write(f"{to_hex16(val)}\n")
 
 print(f"\nWrote {len(dct_y)} coefficients per channel to e2e_dct_ref_{{y,cb,cr}}.hex")
+
+# ---------------------------------------------------------------
+# Quantization: hardware-accurate multiply-by-reciprocal
+# ---------------------------------------------------------------
+luma_q = [
+    16, 11, 10, 16, 24, 40, 51, 61,
+    12, 12, 14, 19, 26, 58, 60, 55,
+    14, 13, 16, 24, 40, 57, 69, 56,
+    14, 17, 22, 29, 51, 87, 80, 62,
+    18, 22, 37, 56, 68,109,103, 77,
+    24, 35, 55, 64, 81,104,113, 92,
+    49, 64, 78, 87,103,121,120,101,
+    72, 92, 95, 98,112,100,103, 99,
+]
+chroma_q = [
+    17, 18, 24, 47, 99, 99, 99, 99,
+    18, 21, 26, 66, 99, 99, 99, 99,
+    24, 26, 56, 99, 99, 99, 99, 99,
+    47, 66, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+]
+
+luma_recip   = [round(65536 / q) for q in luma_q]
+chroma_recip = [round(65536 / q) for q in chroma_q]
+
+def hw_quantize(coeff, recip):
+    a = abs(coeff)
+    prod = a * recip
+    qabs = (prod + 32768) >> 16
+    return -qabs if coeff < 0 else qabs
+
+quant_y  = [hw_quantize(dct_y[i],  luma_recip[i % 64])   for i in range(len(dct_y))]
+quant_cb = [hw_quantize(dct_cb[i], chroma_recip[i % 64]) for i in range(len(dct_cb))]
+quant_cr = [hw_quantize(dct_cr[i], chroma_recip[i % 64]) for i in range(len(dct_cr))]
+
+for blk in range(NUM_BLOCKS):
+    s = blk * 64
+    print(f"\nBlock {blk} Quant Y (first row): {quant_y[s:s+8]}")
+    print(f"Block {blk} Quant Cb (first row): {quant_cb[s:s+8]}")
+    print(f"Block {blk} Quant Cr (first row): {quant_cr[s:s+8]}")
+
+def to_hex12(val):
+    """Convert signed int to 12-bit hex (two's complement)."""
+    if val < 0:
+        val = val + 4096
+    return f"{val & 0xFFF:03x}"
+
+for name, data in [("y", quant_y), ("cb", quant_cb), ("cr", quant_cr)]:
+    with open(base / f"e2e_quant_ref_{name}.hex", "w") as f:
+        for val in data:
+            f.write(f"{to_hex12(val)}\n")
+
+print(f"\nWrote {len(quant_y)} quantized coefficients per channel to e2e_quant_ref_{{y,cb,cr}}.hex")
 print("Done.")
