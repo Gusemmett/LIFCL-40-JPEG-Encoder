@@ -23,6 +23,9 @@ module huffman_encoder (
     input  wire signed [11:0] in_cb,
     input  wire signed [11:0] in_cr,
 
+    // Flush: pad remaining bits with 1s and emit final byte
+    input  wire        flush,
+
     // Output: compressed bytes
     output reg         out_valid,
     input  wire        out_ready,
@@ -32,11 +35,12 @@ module huffman_encoder (
     // ---------------------------------------------------------------
     // State machine
     // ---------------------------------------------------------------
-    localparam S_LOAD = 2'd0;
-    localparam S_DC   = 2'd1;
-    localparam S_AC   = 2'd2;
+    localparam S_LOAD  = 3'd0;
+    localparam S_DC    = 3'd1;
+    localparam S_AC    = 3'd2;
+    localparam S_FLUSH = 3'd3;
 
-    reg [1:0] state = S_LOAD;
+    reg [2:0] state = S_LOAD;
 
     // ---------------------------------------------------------------
     // Coefficient buffers — 3 channels x 64 x 12-bit
@@ -266,7 +270,10 @@ module huffman_encoder (
                 // S_LOAD: Accept 64 coefficient triplets
                 // ---------------------------------------------------
                 S_LOAD: begin
-                    if (in_valid) begin
+                    if (flush && bit_cnt > 0) begin
+                        // Pad remaining bits with 1s and transition to flush
+                        state <= S_FLUSH;
+                    end else if (in_valid) begin
                         buf_y[load_cnt]  <= in_y;
                         buf_cb[load_cnt] <= in_cb;
                         buf_cr[load_cnt] <= in_cr;
@@ -300,7 +307,7 @@ module huffman_encoder (
                 S_DC: begin
                     if (can_encode) begin
                         // Push huff_code + raw_bits into bit buffer
-                        bit_buf <= (bit_buf << total_len) | push_bits[39:0];
+                        bit_buf <= (bit_buf << total_len) | {13'd0, push_bits};
                         bit_cnt <= bit_cnt + total_len;
                         // Move to AC encoding
                         ac_pos    <= 1;
@@ -343,7 +350,7 @@ module huffman_encoder (
                                     end
                                 end else begin
                                     // Non-zero coefficient: push (run,cat) huffman + raw bits
-                                    bit_buf  <= (bit_buf << total_len) | push_bits[39:0];
+                                    bit_buf  <= (bit_buf << total_len) | {13'd0, push_bits};
                                     bit_cnt  <= bit_cnt + total_len;
                                     zero_run <= 0;
                                     ac_pos   <= ac_pos + 6'd1;
@@ -375,6 +382,18 @@ module huffman_encoder (
 
                             default: sub_state <= SUB_IDLE;
                         endcase
+                    end
+                end
+
+                // ---------------------------------------------------
+                // S_FLUSH: Pad bit buffer with 1s, emit final byte
+                // ---------------------------------------------------
+                S_FLUSH: begin
+                    if (can_encode) begin
+                        // Pad remaining bits with 1s to fill a byte
+                        bit_buf <= (bit_buf << (6'd8 - bit_cnt)) | ((40'd1 << (6'd8 - bit_cnt)) - 40'd1);
+                        bit_cnt <= 6'd8;  // exactly 8 bits → will emit next cycle
+                        state   <= S_LOAD;
                     end
                 end
 

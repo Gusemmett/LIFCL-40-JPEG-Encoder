@@ -18,6 +18,7 @@ module huffman_encoder_tb;
         .clk(clk), .rst_n(rst_n),
         .in_valid(in_valid), .in_ready(in_ready),
         .in_y(in_y), .in_cb(in_cb), .in_cr(in_cr),
+        .flush(1'b0),
         .out_valid(out_valid), .out_ready(out_ready),
         .out_byte(out_byte)
     );

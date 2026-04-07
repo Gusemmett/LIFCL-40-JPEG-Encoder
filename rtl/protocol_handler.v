@@ -15,6 +15,12 @@ module protocol_handler (
     input  wire [7:0] data_out_byte,
     output reg        data_out_ready,
 
+    // FIFO status (for STATUS command)
+    input  wire       data_available,
+
+    // Flush signal to Huffman encoder
+    output reg        flush,
+
     // LED debug
     output reg  [7:0] led_byte
 );
@@ -22,6 +28,7 @@ module protocol_handler (
     localparam CMD_WRITE  = 8'h01;
     localparam CMD_READ   = 8'h02;
     localparam CMD_STATUS = 8'h03;
+    localparam CMD_FLUSH  = 8'h04;
 
     localparam S_IDLE     = 3'd0;
     localparam S_LEN_HI   = 3'd1;
@@ -38,14 +45,18 @@ module protocol_handler (
         buf_in_valid   <= 1'b0;
         tx_load        <= 1'b0;
         data_out_ready <= 1'b0;
+        flush          <= 1'b0;
 
         if (rx_valid) begin
             case (state)
                 S_IDLE: begin
                     cmd_reg <= rx_byte;
                     if (rx_byte == CMD_STATUS) begin
-                        tx_byte <= buf_in_ready ? 8'h01 : 8'h02;
+                        // Bit 0: input ready, Bit 1: data available in output FIFO
+                        tx_byte <= {6'b0, data_available, buf_in_ready};
                         tx_load <= 1'b1;
+                    end else if (rx_byte == CMD_FLUSH) begin
+                        flush <= 1'b1;
                     end else if (rx_byte == CMD_WRITE || rx_byte == CMD_READ) begin
                         state <= S_LEN_HI;
                     end

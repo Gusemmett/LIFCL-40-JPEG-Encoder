@@ -56,6 +56,8 @@ module top #(
     wire [7:0] buf_in_byte;
     wire       fifo_rd_valid, fifo_rd_ready;
     wire [7:0] fifo_rd_data;
+    wire [8:0] fifo_count;
+    wire       huff_flush;
     wire [7:0] led_byte;
 
     protocol_handler proto_inst (
@@ -70,6 +72,8 @@ module top #(
         .data_out_valid(fifo_rd_valid),
         .data_out_byte(fifo_rd_data),
         .data_out_ready(fifo_rd_ready),
+        .data_available(fifo_count > 0),
+        .flush(huff_flush),
         .led_byte(led_byte)
     );
 
@@ -175,6 +179,7 @@ module top #(
         .clk(sys_clk), .rst_n(1'b1),
         .in_valid(dc_out_valid), .in_ready(dc_out_ready),
         .in_y(dc_out_y), .in_cb(dc_out_cb), .in_cr(dc_out_cr),
+        .flush(huff_flush),
         .out_valid(huff_out_valid), .out_ready(huff_out_ready),
         .out_byte(huff_out_byte)
     );
@@ -191,7 +196,7 @@ module top #(
         .wr_data(huff_out_byte),
         .rd_valid(fifo_rd_valid), .rd_ready(fifo_rd_ready),
         .rd_data(fifo_rd_data),
-        .count()
+        .count(fifo_count)
     );
 
     // ---------------------------------------------------------------

@@ -105,6 +105,7 @@ module e2e_dct_tb;
         .clk(clk), .rst_n(~rst),
         .in_valid(dc_out_valid), .in_ready(dc_out_ready),
         .in_y(dc_out_y), .in_cb(dc_out_cb), .in_cr(dc_out_cr),
+        .flush(1'b0),
         .out_valid(huff_out_valid), .out_ready(huff_out_ready),
         .out_byte(huff_out_byte)
     );
