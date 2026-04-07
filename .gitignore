@@ -1,4 +1,5 @@
 *.vcd
 *.bit
+.DS_Store
 sim/*_tb
 !sim/*_tb.v

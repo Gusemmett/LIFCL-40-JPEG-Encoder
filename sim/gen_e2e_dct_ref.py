@@ -17,7 +17,7 @@ from pathlib import Path
 # Try loading the real image, fall back to synthetic
 try:
     from PIL import Image
-    img = Image.open(Path(__file__).parent / "../test_images/GUM_ON_BEACH_1080.png")
+    img = Image.open(Path(__file__).parent / "../images/GUM_ON_BEACH_1080.png")
     img = img.convert("RGB")
     # Crop top-left 16x8
     pixels = []
