@@ -10,12 +10,10 @@ module protocol_handler (
     output reg  [7:0] buf_in_byte,
     input  wire       buf_in_ready,
 
-    // Row buffer read interface
-    input  wire       buf_out_valid,
-    input  wire [7:0] buf_out_r,
-    input  wire [7:0] buf_out_g,
-    input  wire [7:0] buf_out_b,
-    output reg        buf_out_ready,
+    // Compressed data read interface (byte stream from output FIFO)
+    input  wire       data_out_valid,
+    input  wire [7:0] data_out_byte,
+    output reg        data_out_ready,
 
     // LED debug
     output reg  [7:0] led_byte
@@ -36,15 +34,10 @@ module protocol_handler (
     reg [7:0]  cmd_reg = 8'd0;
     reg [15:0] remaining = 16'd0;
 
-    // Pixel serialization
-    reg [1:0]  rd_comp   = 2'd0;   // 0=R next, 1=G next, 2=B next
-    reg [7:0]  rd_g_hold = 8'd0;
-    reg [7:0]  rd_b_hold = 8'd0;
-
     always @(posedge clk) begin
-        buf_in_valid  <= 1'b0;
-        tx_load       <= 1'b0;
-        buf_out_ready <= 1'b0;
+        buf_in_valid   <= 1'b0;
+        tx_load        <= 1'b0;
+        data_out_ready <= 1'b0;
 
         if (rx_valid) begin
             case (state)
@@ -68,8 +61,7 @@ module protocol_handler (
                     if (cmd_reg == CMD_WRITE) begin
                         state <= S_WRITE;
                     end else begin
-                        rd_comp <= 2'd0;
-                        state   <= S_READ_PRE;
+                        state <= S_READ_PRE;
                     end
                 end
 
@@ -83,17 +75,14 @@ module protocol_handler (
                 end
 
                 S_READ_PRE: begin
-                    // Turnaround byte: master gets junk, we preload first R
-                    if (buf_out_valid) begin
-                        tx_byte       <= buf_out_r;
-                        tx_load       <= 1'b1;
-                        rd_g_hold     <= buf_out_g;
-                        rd_b_hold     <= buf_out_b;
-                        buf_out_ready <= 1'b1;
-                        rd_comp       <= 2'd1;
-                        state         <= S_READ;
+                    // Turnaround byte: master gets junk, we preload first data byte
+                    if (data_out_valid) begin
+                        tx_byte        <= data_out_byte;
+                        tx_load        <= 1'b1;
+                        data_out_ready <= 1'b1;
+                        state          <= S_READ;
                     end else begin
-                        // Buffer not ready, send 0 and stay in PRE
+                        // FIFO not ready, send 0 and stay in PRE
                         tx_byte <= 8'h00;
                         tx_load <= 1'b1;
                     end
@@ -102,31 +91,16 @@ module protocol_handler (
                 S_READ: begin
                     remaining <= remaining - 1'd1;
 
-                    // On the last byte, don't load the next pixel —
-                    // just let the master receive the previously loaded byte
                     if (remaining != 16'd1) begin
-                        case (rd_comp)
-                            2'd0: begin
-                                if (buf_out_valid) begin
-                                    tx_byte       <= buf_out_r;
-                                    tx_load       <= 1'b1;
-                                    rd_g_hold     <= buf_out_g;
-                                    rd_b_hold     <= buf_out_b;
-                                    buf_out_ready <= 1'b1;
-                                    rd_comp       <= 2'd1;
-                                end
-                            end
-                            2'd1: begin
-                                tx_byte <= rd_g_hold;
-                                tx_load <= 1'b1;
-                                rd_comp <= 2'd2;
-                            end
-                            2'd2: begin
-                                tx_byte <= rd_b_hold;
-                                tx_load <= 1'b1;
-                                rd_comp <= 2'd0;
-                            end
-                        endcase
+                        if (data_out_valid) begin
+                            tx_byte        <= data_out_byte;
+                            tx_load        <= 1'b1;
+                            data_out_ready <= 1'b1;
+                        end else begin
+                            // FIFO underrun — send 0
+                            tx_byte <= 8'h00;
+                            tx_load <= 1'b1;
+                        end
                     end
 
                     if (remaining == 16'd1)
