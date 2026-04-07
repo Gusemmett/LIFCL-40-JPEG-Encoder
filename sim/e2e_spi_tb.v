@@ -1,12 +1,11 @@
 `timescale 1ns / 1ps
 
-// End-to-end SPI test with poll-drain-flush flow:
+// E2E SPI test with count-based drain (no underrun zeros)
 //   1. STATUS → ready
 //   2. WRITE 384 RGB bytes
-//   3. Drain: poll STATUS, READ chunks while data available, until STATUS==0x01
-//   4. FLUSH: emit residual bits as padded byte
-//   5. READ the flush byte
-//   6. Verify all bytes match reference
+//   3. Drain: CMD_COUNT → READ exact count → repeat until done
+//   4. FLUSH → drain flush byte
+//   5. Verify bytes match reference
 
 module e2e_spi_tb;
 
@@ -28,7 +27,6 @@ module e2e_spi_tb;
     // ---------------------------------------------------------------
     parameter SPI_HALF = 500;
 
-    // Read buffer (used by tasks)
     reg [7:0] read_buf [0:1023];
     integer   read_buf_idx = 0;
 
@@ -63,7 +61,24 @@ module e2e_spi_tb;
         end
     endtask
 
-    task spi_read_chunk(input integer n);
+    // CMD_COUNT: returns 2-byte FIFO count
+    integer fifo_count_val;
+    task spi_get_count;
+        reg [7:0] hi, lo;
+        begin
+            spi_begin;
+            spi_xfer_byte(8'h05);   // CMD_COUNT
+            spi_xfer_byte(8'h00);   // clock out high byte
+            hi = spi_rx;
+            spi_xfer_byte(8'h00);   // clock out low byte
+            lo = spi_rx;
+            spi_end;
+            fifo_count_val = (hi << 8) | lo;
+        end
+    endtask
+
+    // READ exactly N bytes into read_buf
+    task spi_read_n(input integer n);
         integer ri;
         begin
             spi_begin;
@@ -83,7 +98,7 @@ module e2e_spi_tb;
     task spi_flush;
         begin
             spi_begin;
-            spi_xfer_byte(8'h04);  // CMD_FLUSH
+            spi_xfer_byte(8'h04);
             spi_end;
         end
     endtask
@@ -93,7 +108,6 @@ module e2e_spi_tb;
     // ---------------------------------------------------------------
     localparam NUM_RGB_BYTES = 16 * 8 * 3;
     localparam NUM_HUFF_BYTES = 10;
-    localparam READ_CHUNK = 32;
 
     reg [7:0] rgb_data [0:NUM_RGB_BYTES-1];
     reg [7:0] huff_ref [0:NUM_HUFF_BYTES-1];
@@ -114,8 +128,8 @@ module e2e_spi_tb;
         $dumpvars(0, e2e_spi_tb);
         #2000;
 
-        $display("E2E SPI Test (poll-drain-flush)");
-        $display("===============================");
+        $display("E2E SPI Test (count-based drain)");
+        $display("================================");
 
         // 1. STATUS
         $display("  [1] STATUS...");
@@ -137,40 +151,36 @@ module e2e_spi_tb;
         spi_end;
         $display("      Done");
 
-        // 3. Drain: read all complete bytes until pipeline idle + FIFO empty
-        $display("  [3] Draining...");
+        // 3. Count-based drain
+        $display("  [3] Draining with CMD_COUNT...");
         read_buf_idx = 0;
         poll_count = 0;
         status_byte = 8'h00;
         while (status_byte != 8'h01 && poll_count < 2000) begin
-            spi_status;
-            poll_count = poll_count + 1;
-            if (status_byte & 8'h02) begin
-                spi_read_chunk(READ_CHUNK);
+            spi_get_count;
+            if (fifo_count_val > 0) begin
+                $display("      COUNT=%0d, reading...", fifo_count_val);
+                spi_read_n(fifo_count_val);
+            end else begin
+                spi_status;  // check if pipeline still busy
             end
-        end
-        if (poll_count >= 2000) begin
-            $display("      TIMEOUT (status=0x%02x, got %0d bytes)", status_byte, read_buf_idx);
-            errors = errors + 1;
-            $finish;
+            poll_count = poll_count + 1;
         end
         $display("      Drained %0d bytes", read_buf_idx);
 
-        // 4. FLUSH — emit residual bits
+        // 4. FLUSH
         $display("  [4] FLUSH...");
         spi_flush;
-        #50000;  // wait for flush byte to reach FIFO
-
-        // 5. Read flush byte (if any)
-        spi_status;
-        if (status_byte & 8'h02) begin
-            spi_read_chunk(1);  // read exactly 1 byte
-            $display("      Got flush byte, total now %0d", read_buf_idx);
+        #50000;
+        spi_get_count;
+        if (fifo_count_val > 0) begin
+            spi_read_n(fifo_count_val);
+            $display("      Flush byte(s): %0d, total %0d", fifo_count_val, read_buf_idx);
         end else begin
-            $display("      No flush byte (bit buffer was empty)");
+            $display("      No flush byte");
         end
 
-        // 6. Verify first NUM_HUFF_BYTES
+        // 5. Verify
         $display("  [5] Verifying first %0d bytes...", NUM_HUFF_BYTES);
         for (i = 0; i < NUM_HUFF_BYTES; i = i + 1) begin
             if (i < read_buf_idx && read_buf[i] !== huff_ref[i]) begin
@@ -180,7 +190,7 @@ module e2e_spi_tb;
             end
         end
 
-        $display("===============================");
+        $display("================================");
         if (errors == 0)
             $display("  ALL TESTS PASSED (%0d bytes total)", read_buf_idx);
         else

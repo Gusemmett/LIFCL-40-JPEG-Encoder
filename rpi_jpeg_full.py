@@ -20,6 +20,7 @@ CMD_WRITE  = 0x01
 CMD_READ   = 0x02
 CMD_STATUS = 0x03
 CMD_FLUSH  = 0x04
+CMD_COUNT  = 0x05
 
 IMG_WIDTH  = 1920
 STRIP_ROWS = 8
@@ -36,27 +37,36 @@ def spi_write(spi, data):
     header = bytes([CMD_WRITE, (length >> 8) & 0xFF, length & 0xFF])
     spi.writebytes2(header + data)
 
-def spi_read_one(spi):
-    resp = spi.xfer2([CMD_READ, 0x00, 0x01, 0x00, 0x00])
-    return resp[4]
+def spi_get_count(spi):
+    """Get exact FIFO byte count via CMD_COUNT."""
+    resp = spi.xfer2([CMD_COUNT, 0x00, 0x00])
+    return (resp[1] << 8) | resp[2]
+
+def spi_read(spi, n):
+    """READ exactly n bytes from FIFO (no underrun)."""
+    header = [CMD_READ, (n >> 8) & 0xFF, n & 0xFF, 0x00]
+    resp = spi.xfer2(header + [0x00] * n)
+    return bytes(resp[4:])
 
 def spi_flush(spi):
     spi.xfer2([CMD_FLUSH])
 
 def drain_fifo(spi, timeout_s=10.0):
-    """Drain all complete bytes from FIFO. Returns bytearray."""
+    """Drain FIFO using count-based reads (no underrun zeros)."""
     out = bytearray()
     t0 = time.time()
     while True:
-        st = spi_status(spi)
-        if st & 0x02:  # data available
-            out.append(spi_read_one(spi))
-            t0 = time.time()  # reset timeout on each byte
-        elif st == 0x01:  # ready + no data = stripe done
-            break
+        count = spi_get_count(spi)
+        if count > 0:
+            chunk = spi_read(spi, count)
+            out.extend(chunk)
+            t0 = time.time()
         else:
+            st = spi_status(spi)
+            if st == 0x01:  # ready + empty = pipeline done
+                break
             if time.time() - t0 > timeout_s:
-                print(f"    TIMEOUT draining (got {len(out)} bytes, status=0x{st:02x})")
+                print(f"    TIMEOUT draining (got {len(out)} bytes)")
                 break
             time.sleep(0.0001)
     return out
@@ -184,9 +194,10 @@ def main():
     # Flush final bits
     spi_flush(spi)
     time.sleep(0.01)
-    st = spi_status(spi)
-    if st & 0x02:
-        all_scan_data.append(spi_read_one(spi))
+    count = spi_get_count(spi)
+    if count > 0:
+        chunk = spi_read(spi, count)
+        all_scan_data.extend(chunk)
 
     t_total = time.time() - t_start
 

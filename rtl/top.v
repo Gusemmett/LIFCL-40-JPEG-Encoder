@@ -73,6 +73,7 @@ module top #(
         .data_out_byte(fifo_rd_data),
         .data_out_ready(fifo_rd_ready),
         .data_available(fifo_count > 0),
+        .fifo_count(fifo_count),
         .flush(huff_flush),
         .led_byte(led_byte)
     );
