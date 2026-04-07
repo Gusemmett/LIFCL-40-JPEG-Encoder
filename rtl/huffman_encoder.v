@@ -60,8 +60,8 @@ module huffman_encoder (
     // Channel counter: 0 = Y, 1 = Cb, 2 = Cr
     reg [1:0] channel = 0;
 
-    // AC walk position (1-63) and zero run length
-    reg [5:0] ac_pos   = 1;
+    // AC walk position (1-64, needs 7 bits so 64 > 63 comparison works)
+    reg [6:0] ac_pos   = 1;
     reg [3:0] zero_run = 0;
 
     // ---------------------------------------------------------------
@@ -95,7 +95,7 @@ module huffman_encoder (
     // Current coefficient selection (combinational muxes)
     // ---------------------------------------------------------------
     reg signed [11:0] cur_coeff;
-    reg [5:0] cur_last_nz;
+    reg [6:0] cur_last_nz;
 
     always @(*) begin
         case (channel)
@@ -327,7 +327,7 @@ module huffman_encoder (
                             SUB_IDLE: begin
                                 if (ac_pos > cur_last_nz) begin
                                     // Past last non-zero: emit EOB if needed
-                                    if (cur_last_nz < 6'd63) begin
+                                    if (cur_last_nz < 7'd63) begin
                                         sub_state <= SUB_EOB;
                                     end else begin
                                         // last_nz == 63, no EOB needed

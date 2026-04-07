@@ -37,13 +37,11 @@ def spi_status(spi):
 
 
 def spi_write(spi, data):
-    """Send WRITE command with data bytes (chunked to fit SPI buffer)."""
+    """Send WRITE command + data in a single SPI transaction.
+    Requires: modprobe spidev bufsiz=65536 (for stripes up to ~46KB)."""
     length = len(data)
-    header = [CMD_WRITE, (length >> 8) & 0xFF, length & 0xFF]
-    CHUNK = 4096
-    spi.xfer2(header)
-    for i in range(0, length, CHUNK):
-        spi.xfer2(list(data[i:i + CHUNK]))
+    header = bytes([CMD_WRITE, (length >> 8) & 0xFF, length & 0xFF])
+    spi.xfer2(list(header + data))
 
 
 def spi_read(spi, n):

@@ -29,12 +29,12 @@ def spi_status(spi):
     return spi.xfer2([CMD_STATUS, 0x00])[1]
 
 def spi_write(spi, data):
+    """Send WRITE command + data as a contiguous SPI transfer.
+    Uses writebytes2 which handles large buffers (keeps CS low).
+    Requires: modprobe spidev bufsiz=65536."""
     length = len(data)
-    header = [CMD_WRITE, (length >> 8) & 0xFF, length & 0xFF]
-    CHUNK = 4096
-    spi.xfer2(header)
-    for i in range(0, length, CHUNK):
-        spi.xfer2(list(data[i:i + CHUNK]))
+    header = bytes([CMD_WRITE, (length >> 8) & 0xFF, length & 0xFF])
+    spi.writebytes2(header + data)
 
 def spi_read_one(spi):
     resp = spi.xfer2([CMD_READ, 0x00, 0x01, 0x00, 0x00])
